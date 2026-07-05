@@ -1,0 +1,5 @@
+card_images
+.venv\
+*.pyc
+__pycache__
+venv
