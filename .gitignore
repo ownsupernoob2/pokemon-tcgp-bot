@@ -1,5 +1,22 @@
-card_images
-.venv\
+.venv/
+venv/
+__pycache__/
 *.pyc
-__pycache__
-venv
+card_images
+# local state and scratch
+user.json
+logs/
+found/
+unknown_cards/
+hand_cache.pkl
+live_*.png
+live_state.json
+*.bak
+STOP
+STOP_REC
+# reference screenshots (the title screen shows the account support id); the tests use three of them
+route*/sheet.png
+route*/screen*.jpg
+!route_packs/screen05.jpg
+!route_missions/screen08.jpg
+!route_missions/screen14.jpg

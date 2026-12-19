@@ -31,13 +31,13 @@ class CardRecognizer:
             return True
         return False
 
-    def recognize_card_in_crop(self, crop, threshold=14):
+    def recognize_card_in_crop(self, crop, threshold=14, allowed_types=None):
         """Recognizes the card in the cropped image using pHash.
         Returns a dict describing the result or None if empty."""
         if self.is_slot_empty(crop):
             return None
             
-        card_id, card_data, dist = self.index.find_best_match(crop, threshold=threshold)
+        card_id, card_data, dist = self.index.find_best_match(crop, threshold=threshold, allowed_types=allowed_types)
         
         if card_id is not None:
             return {
@@ -45,7 +45,8 @@ class CardRecognizer:
                 "name": card_data.get("name"),
                 "card_type": card_data.get("card_type"),
                 "confidence": max(0.0, 1.0 - (dist / threshold)),
-                "distance": dist
+                "distance": dist,
+                "_card_data": card_data
             }
         else:
             # Check if it looks like a card back
@@ -63,28 +64,31 @@ class CardRecognizer:
         if crop is None or crop.size == 0:
             return None
             
-        # If it's too dark or near-solid gray, it's empty
+        # Convert to gray and HSV
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-        if gray.var() < 100 or gray.mean() < 30:
-            return "empty"
-            
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
         
-        # Calculate mean HSV values
         mean_h = np.mean(hsv[:, :, 0])
         mean_s = np.mean(hsv[:, :, 1])
         mean_v = np.mean(hsv[:, :, 2])
-        
-        # Heuristics based on typical Pokemon Pocket energy colors
-        if mean_s < 40: # Low saturation
-            if mean_v > 180:
+        var_g = gray.var()
+        mean_g = gray.mean()
+
+        # If it is solid white/gray or very dark or low variance:
+        if var_g < 10 or mean_g < 30 or mean_g > 248:
+            return "empty"
+            
+        # Low saturation check
+        if mean_s < 55:
+            # Colorless energy has higher variance due to the black star icon
+            if mean_v > 180 and var_g > 150:
                 return "colorless"
             elif mean_v > 80:
                 return "metal"
             else:
                 return "darkness"
                 
-        # Classify by Hue
+        # Classify by Hue (only if saturation is high enough)
         if mean_h < 10 or mean_h > 165:
             return "fire"
         elif 10 <= mean_h < 22:
@@ -94,7 +98,11 @@ class CardRecognizer:
         elif 38 <= mean_h < 85:
             return "grass"
         elif 85 <= mean_h < 135:
-            return "water"
+            # Water must be saturated
+            if mean_s > 90:
+                return "water"
+            else:
+                return "empty"
         elif 135 <= mean_h <= 165:
             return "psychic"
             
@@ -181,8 +189,142 @@ class CardRecognizer:
         """Reads a number (HP, Points) from a crop."""
         if crop is None or crop.size == 0:
             return None
-        # Simple placeholder for OCR/template matching
         return None
+
+    def read_hp_ocr(self, crop, hp_max):
+        """Runs EasyOCR on the right half of the card slot crop to find remaining HP.
+        If no number is found or OCR fails, returns hp_max.
+        """
+        if crop is None or crop.size == 0:
+            return hp_max
+        if not hasattr(self, 'ocr_reader'):
+            import easyocr
+            self.ocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+            
+        h, w, _ = crop.shape
+        right_half = crop[0:h, int(w*0.5):w]
+        
+        try:
+            results = self.ocr_reader.readtext(right_half)
+        except Exception as e:
+            print(f"OCR Error reading HP: {e}")
+            return hp_max
+            
+        candidates = []
+        for bbox, text, prob in results:
+            if prob < 0.2:
+                continue
+            digits = "".join(c for c in text if c.isdigit())
+            if digits:
+                val = int(digits)
+                if 10 <= val <= (hp_max + 100):
+                    candidates.append((val, prob))
+                    
+        if candidates:
+            div_10 = [c for c in candidates if c[0] % 10 == 0]
+            if div_10:
+                div_10.sort(key=lambda x: x[1], reverse=True)
+                return div_10[0][0]
+            candidates.sort(key=lambda x: x[1], reverse=True)
+            return candidates[0][0]
+            
+        return hp_max
+
+    def detect_attached_energies(self, slot_crop):
+        """Finds attached energy circles in the slot crop and returns a list of energy types.
+        Scans using color ranges for each energy type.
+        """
+        if slot_crop is None or slot_crop.size == 0:
+            return []
+            
+        hsv = cv2.cvtColor(slot_crop, cv2.COLOR_BGR2HSV)
+        h, w = slot_crop.shape[:2]
+        
+        search_region = hsv[int(h*0.3):h, :]
+        
+        color_ranges = {
+            "fire": [((0, 100, 100), (10, 255, 255)), ((165, 100, 100), (180, 255, 255))],
+            "fighting": [((10, 80, 80), (22, 255, 255))],
+            "lightning": [((22, 100, 100), (38, 255, 255))],
+            "grass": [((38, 80, 80), (85, 255, 255))],
+            "water": [((85, 100, 100), (135, 255, 255))],
+            "psychic": [((135, 100, 100), (165, 255, 255))],
+        }
+        
+        detected = []
+        
+        for etype, ranges in color_ranges.items():
+            mask = np.zeros(search_region.shape[:2], dtype=np.uint8)
+            for r_min, r_max in ranges:
+                m = cv2.inRange(search_region, r_min, r_max)
+                mask = cv2.bitwise_or(mask, m)
+                
+            contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            for cnt in contours:
+                area = cv2.contourArea(cnt)
+                if 50 <= area <= 1000:
+                    perimeter = cv2.arcLength(cnt, True)
+                    if perimeter == 0:
+                        continue
+                    circularity = 4 * np.pi * area / (perimeter * perimeter)
+                    if circularity > 0.5:
+                        detected.append(etype)
+                        
+        neutral_mask = cv2.inRange(search_region, (0, 0, 150), (180, 50, 255))
+        contours, _ = cv2.findContours(neutral_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if 60 <= area <= 1000:
+                perimeter = cv2.arcLength(cnt, True)
+                if perimeter == 0:
+                    continue
+                circularity = 4 * np.pi * area / (perimeter * perimeter)
+                if circularity > 0.5:
+                    detected.append("colorless")
+                    
+        return detected
+
+    def detect_points(self, crop):
+        """Detects the number of yellow point circles (0 to 3) in the crop."""
+        if crop is None or crop.size == 0:
+            return 0
+            
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        yellow_mask = cv2.inRange(hsv, (15, 80, 100), (35, 255, 255))
+        
+        h, w = crop.shape[:2]
+        col_w = w // 3
+        points = 0
+        
+        for i in range(3):
+            col_crop = yellow_mask[0:h, i*col_w : (i+1)*col_w]
+            yellow_pixels = cv2.countNonZero(col_crop)
+            col_area = h * col_w
+            if yellow_pixels > (col_area * 0.02):
+                points += 1
+                
+        return points
+
+    def _enrich_card_result(self, card_dict, crop):
+        if card_dict is None:
+            return None
+            
+        card_data = card_dict.get("_card_data")
+        hp_max = 0
+        if card_data and isinstance(card_data, dict):
+            hp_max = card_data.get("hp") or 0
+            
+        if hp_max > 0:
+            hp_current = self.read_hp_ocr(crop, hp_max)
+            energy = self.detect_attached_energies(crop)
+        else:
+            hp_current = 0
+            energy = []
+            
+        card_dict["hp_max"] = hp_max
+        card_dict["hp_current"] = hp_current
+        card_dict["energy"] = energy
+        return card_dict
 
     def recognize_screen(self, frame, resolution="1080x2412"):
         """Performs full screen recognition on a captured frame."""
@@ -192,13 +334,15 @@ class CardRecognizer:
                 "active": None,
                 "bench": [None, None, None],
                 "hand": [],
-                "energy_queue": []
+                "energy_queue": [],
+                "points": 0
             },
             "opponent": {
                 "active": None,
                 "bench": [None, None, None],
                 "hand_count": 0,
-                "energy_queue": []
+                "energy_queue": [],
+                "points": 0
             },
             "turn": "unknown"
         }
@@ -206,37 +350,49 @@ class CardRecognizer:
         # 1. Turn Detection
         results["turn"] = self.detect_turn(frame, resolution)
         
-        # 2. Recognize Player Active
+        # 2. Points Detection
+        for side in ["player", "opponent"]:
+            key = f"{side}_points"
+            if key in regions:
+                y, x, h, w = regions[key]
+                crop = frame[y:y+h, x:x+w]
+                results[side]["points"] = self.detect_points(crop)
+        
+        # 3. Recognize Player Active
         if "player_active" in regions:
             y, x, h, w = regions["player_active"]
             crop = frame[y:y+h, x:x+w]
-            results["player"]["active"] = self.recognize_card_in_crop(crop)
+            raw_card = self.recognize_card_in_crop(crop, allowed_types="Pokémon")
+            results["player"]["active"] = self._enrich_card_result(raw_card, crop)
             
-        # 3. Recognize Player Bench
+        # 4. Recognize Player Bench
         for i in range(3):
             key = f"player_bench_{i}"
             if key in regions:
                 y, x, h, w = regions[key]
                 crop = frame[y:y+h, x:x+w]
-                results["player"]["bench"][i] = self.recognize_card_in_crop(crop)
+                raw_card = self.recognize_card_in_crop(crop, allowed_types="Pokémon")
+                results["player"]["bench"][i] = self._enrich_card_result(raw_card, crop)
 
-        # 4. Recognize Opponent Active
+        # 5. Recognize Opponent Active
         if "opponent_active" in regions:
             y, x, h, w = regions["opponent_active"]
             crop = frame[y:y+h, x:x+w]
-            results["opponent"]["active"] = self.recognize_card_in_crop(crop)
+            raw_card = self.recognize_card_in_crop(crop, allowed_types="Pokémon")
+            results["opponent"]["active"] = self._enrich_card_result(raw_card, crop)
 
-        # 5. Recognize Opponent Bench
+        # 6. Recognize Opponent Bench
         for i in range(3):
             key = f"opponent_bench_{i}"
             if key in regions:
                 y, x, h, w = regions[key]
                 crop = frame[y:y+h, x:x+w]
-                results["opponent"]["bench"][i] = self.recognize_card_in_crop(crop)
+                raw_card = self.recognize_card_in_crop(crop, allowed_types="Pokémon")
+                results["opponent"]["bench"][i] = self._enrich_card_result(raw_card, crop)
 
-        # 6. Read Energy Queues
+        # 7. Read Energy Queues
         for player in ["player", "opponent"]:
-            for seq in ["active", "next", "next_next"]:
+            for seq in ["active", "next"]:
                 key = f"{player}_energy_{seq}"
                 if key in regions:
                     y, x, h, w = regions[key]

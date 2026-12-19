@@ -22,10 +22,8 @@ DEFAULT_LAYOUT = {
         "turn_indicator": [1150, 850, 80, 180],
         "player_energy_active": [1950, 850, 100, 100],
         "player_energy_next": [1980, 960, 60, 60],
-        "player_energy_next_next": [2000, 1030, 40, 40],
         "opponent_energy_active": [350, 100, 100, 100],
-        "opponent_energy_next": [320, 40, 60, 60],
-        "opponent_energy_next_next": [300, 10, 40, 40]
+        "opponent_energy_next": [320, 40, 60, 60]
     }
 }
 

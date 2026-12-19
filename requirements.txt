@@ -1,5 +1,7 @@
-opencv-python
-pillow
-imagehash
 numpy
+opencv-python
+Pillow
+imagehash
 requests
+easyocr
+av

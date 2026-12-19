@@ -163,8 +163,9 @@ class CardIndexBuilder:
         self.compute_hashes_from_disk()
         self.save_cache()
 
-    def find_best_match(self, crop_img, threshold=12):
+    def find_best_match(self, crop_img, threshold=12, allowed_types=None):
         """Matches a cropped card image against the index using pHash Hamming distance.
+        Supports filtering by allowed_types (e.g. 'Pokémon' or 'Trainer').
         Returns (url_key, card_data, distance) or (None, None, distance).
         """
         if not self.index:
@@ -184,11 +185,18 @@ class CardIndexBuilder:
         min_dist = 999
 
         for key, data in self.index.items():
+            card = data["card"]
+            card_type = card.get("card_type", "")
+            if allowed_types:
+                if allowed_types == "Pokémon" and "Pokémon" not in card_type:
+                    continue
+                elif allowed_types == "Trainer" and "Pokémon" in card_type:
+                    continue
             dist = crop_hash - data["hash"]
             if dist < min_dist:
                 min_dist = dist
                 best_key = key
-                best_card = data["card"]
+                best_card = card
 
         if min_dist <= threshold:
             return best_key, best_card, min_dist

@@ -1,0 +1,81 @@
+{
+ "missions_button": [
+  963,
+  2151
+ ],
+ "mission_list": [
+  130,
+  2305
+ ],
+ "close": [
+  540,
+  2305
+ ],
+ "home": [
+  137,
+  2343
+ ],
+ "pack_cost": 12,
+ "skip": [
+  950,
+  2320
+ ],
+ "pack": [
+  540,
+  1445
+ ],
+ "carousel": [
+  540,
+  1078
+ ],
+ "home_boosters": [
+  [
+   235,
+   1050
+  ],
+  [
+   540,
+   1050
+  ],
+  [
+   845,
+   1050
+  ]
+ ],
+ "tear": [
+  60,
+  1357,
+  1040,
+  1357
+ ],
+ "rarity_band": [
+  100,
+  1760,
+  1000,
+  2080
+ ],
+ "pack_slot": [
+  422,
+  1412,
+  446,
+  1442
+ ],
+ "words": {
+  "home": "wonder",
+  "pack_screen": "offering",
+  "tear": "trace line",
+  "hold": "and hold",
+  "weekly": "special pack stamina",
+  "cost_box": [
+   "use items to reduce",
+   "use items to recover",
+   "time until you can open"
+  ],
+  "choose_items": "use items to open",
+  "never_touch": [
+   "purchase",
+   "gold",
+   "buy"
+  ]
+ }
+}
