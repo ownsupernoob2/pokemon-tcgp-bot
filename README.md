@@ -119,3 +119,9 @@ Poke Gold is never used. Hourglasses are only spent with the switch on.
 Button positions and the words the bot looks for are in `ui.json` (created on first run). When the bot
 reports a screen it does not recognise, the picture is in `logs/stopped.png`. Rarity icons are matched by
 shape and colour inside `rarity_band`; `python test_rarity.py` checks them.
+
+## License and credit
+
+[MIT](LICENSE). If you use or share this code, keep the copyright notice, and please credit **ownsupernoob2** with a link to https://github.com/ownsupernoob2/pokemon-tcgp-bot.
+
+`vendor/scrcpy` is from the scrcpy project (Apache 2.0). Pokémon names, card art and game screenshots belong to their owners and are not covered by this license.

@@ -20,3 +20,5 @@ route*/screen*.jpg
 !route_packs/screen05.jpg
 !route_missions/screen08.jpg
 !route_missions/screen14.jpg
+# session notes (kept locally)
+game_issues.md
